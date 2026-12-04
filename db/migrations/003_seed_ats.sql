@@ -1,59 +1,48 @@
 -- =====================================================================
--- Configurația inițială: ATS Divizia A 2026/2027 și echipele ei.
+-- Configurația inițială: ATS Divizia A 2026-2027 și echipele ei.
 --
--- Numele echipelor sunt cele din basecamp-team-website/src/data/teams.ts,
--- ca site-ul să găsească siglele și să recunoască meciurile clubului.
--- Echipele noi apărute în sursă sunt create automat de sync, cu
--- `needs_review = true`; corectează-le numele aici sau direct în tabel.
+-- league_name / tournament_name: liga din aplicație în care se scriu
+-- meciurile. Dacă la tine are alt nume, pune id-ul ei direct:
+--   update hub.competitions set league_id = <id> where id = 'ats-a-2026-2027';
+--
+-- Numele din team_hints sunt cele din basecamp-team-website/src/data/teams.ts.
+-- Sync-ul caută întâi o echipă din aplicație cu numele ăsta sau cu numele din
+-- sursă (fără diacritice, prefixe ca ACS/FC sau orașe); dacă nu găsește, o
+-- creează cu numele ăsta.
 -- =====================================================================
 
-insert into hub.competitions (id, site_code, name, season, source, source_config)
+insert into hub.competitions
+  (id, site_code, name, season, source, source_config, league_name, tournament_name)
 values (
   'ats-a-2026-2027',
   'ats',
   'ATS Divizia A',
-  '2026/2027',
+  '2026-2027',
   'ats',
   '{
      "baseUrl": "https://www.alltimesport.ro",
      "leagueId": 29,
      "standingsDivizia": 1
-   }'::jsonb
+   }'::jsonb,
+  'DIVIZIA A 2026-2027',
+  'CAMPIONATUL FIRMELOR ATS'
 )
-on conflict (id) do update set
-  site_code     = excluded.site_code,
-  name          = excluded.name,
-  season        = excluded.season,
-  source        = excluded.source,
-  source_config = excluded.source_config;
+on conflict (id) do nothing;
 
-with seed (ats_id, source_name, name, short) as (
-  values
-    ('96',  'FC BASE CAMP',                     'FC Base Camp',                     'BSC'),
-    ('166', 'CS LUCEAFARUL CLUJ',               'CS Luceafărul Cluj',               'LUC'),
-    ('10',  'UN-DOI.RO',                        'UN-DOI.RO',                        'UND'),
-    ('149', 'ACS LION CUBS',                    'ACS Lion Cubs',                    'LIO'),
-    ('45',  'ACS STRANIERII 2009',              'ACS Stranierii 2009',              'STR'),
-    ('136', 'ACS HNH CLUJ',                     'AS HNH Cluj-Napoca',               'HNH'),
-    ('97',  'ASOCIATIA CLUB SPORTIV DIVG CLUJ', 'Asociația Club Sportiv DIVG Cluj', 'DIV'),
-    ('99',  'CVB ENGINEERING',                  'CVB Engineering',                  'CVB'),
-    ('176', 'UST CLUJ',                         'UST Cluj',                         'UST'),
-    ('32',  'TRANSILVANIA FC',                  'Transilvania FC',                  'TRA'),
-    ('4',   'ASOCIATIA SPORTIVA AROBS',         'Asociația Sportivă AROBS',         'ARO'),
-    ('174', 'FC EAGLES CLUJ',                   'FC Eagles Cluj',                   'EAG'),
-    ('2',   'SAFETY GROUP',                     'Safety Group',                     'SAF'),
-    ('183', 'AMARENA',                          'Amarena',                          'AMA')
-),
-inserted as (
-  insert into hub.teams (name, short)
-  select name, short from seed
-  on conflict (name) do update set short = excluded.short
-  returning id, name
-)
-insert into hub.team_aliases (source, external_id, team_id, source_name)
-select 'ats', s.ats_id, i.id, s.source_name
-from seed s
-join inserted i on i.name = s.name
-on conflict (source, external_id) do update set
-  team_id     = excluded.team_id,
-  source_name = excluded.source_name;
+insert into hub.team_hints (source, external_id, name, short, is_default)
+values
+  ('ats', '96',  'FC Base Camp',                     'BSC', true),
+  ('ats', '166', 'CS Luceafărul Cluj',               'LUC', false),
+  ('ats', '10',  'UN-DOI.RO',                        'UND', false),
+  ('ats', '149', 'ACS Lion Cubs',                    'LIO', false),
+  ('ats', '45',  'ACS Stranierii 2009',              'STR', false),
+  ('ats', '136', 'AS HNH Cluj-Napoca',               'HNH', false),
+  ('ats', '97',  'Asociația Club Sportiv DIVG Cluj', 'DIV', false),
+  ('ats', '99',  'CVB Engineering',                  'CVB', false),
+  ('ats', '176', 'UST Cluj',                         'UST', false),
+  ('ats', '32',  'Transilvania FC',                  'TRA', false),
+  ('ats', '4',   'Asociația Sportivă AROBS',         'ARO', false),
+  ('ats', '174', 'FC Eagles Cluj',                   'EAG', false),
+  ('ats', '2',   'Safety Group',                     'SAF', false),
+  ('ats', '183', 'Amarena',                          'AMA', false)
+on conflict (source, external_id) do nothing;

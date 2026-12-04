@@ -12,7 +12,7 @@ on:
         description: 'Doar o competiție (id din hub.competitions); gol = toate'
         required: false
       dry_run:
-        description: 'Doar citește, nu scrie în bază'
+        description: 'Face tot sync-ul și îl anulează la final: arată în log ce s-ar schimba în aplicație'
         type: boolean
         default: false
 
@@ -49,8 +49,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Migrările hub-ului ating doar schemele `hub` și `api`, deci rulează și la dry-run.
       - run: npm run db:migrate
-        if: ${{ !inputs.dry_run }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
       - name: sync

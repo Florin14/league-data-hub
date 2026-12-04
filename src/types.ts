@@ -55,6 +55,10 @@ export type Competition = {
   season: string;
   source: string;
   sourceConfig: unknown;
+  /** Liga din aplicație (public.leagues); null până la primul sync. */
+  leagueId: string | null;
+  leagueName: string;
+  tournamentName: string;
 };
 
 export interface Http {

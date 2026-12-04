@@ -27,9 +27,12 @@ export function connect(url: string | undefined, options: ConnectOptions = {}): 
 
 export async function activeCompetitions(sql: Sql, only?: string): Promise<Competition[]> {
   const rows = await sql<
-    { id: string; name: string; season: string; source: string; source_config: unknown }[]
+    {
+      id: string; name: string; season: string; source: string; source_config: unknown;
+      league_id: string | null; league_name: string; tournament_name: string;
+    }[]
   >`
-    select id, name, season, source, source_config
+    select id, name, season, source, source_config, league_id, league_name, tournament_name
     from hub.competitions
     where active ${only ? sql`and id = ${only}` : sql``}
     order by id
@@ -40,5 +43,8 @@ export async function activeCompetitions(sql: Sql, only?: string): Promise<Compe
     season: r.season,
     source: r.source,
     sourceConfig: r.source_config,
+    leagueId: r.league_id,
+    leagueName: r.league_name,
+    tournamentName: r.tournament_name,
   }));
 }

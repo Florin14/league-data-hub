@@ -47,6 +47,17 @@ export function localToIso(
   );
 }
 
+/**
+ * Ora locală fără fus orar, cum o ține aplicația football_tracking în
+ * `matches.timestamp`: '2026-09-23T20:00:00+03:00' → '2026-09-23 20:00:00'.
+ */
+export function isoToLocal(iso: string, timeZone = TIME_ZONE): string {
+  const utcMs = Date.parse(iso);
+  if (Number.isNaN(utcMs)) throw new Error(`dată invalidă: ${iso}`);
+  const local = new Date(utcMs + offsetMinutes(utcMs, timeZone) * 60_000);
+  return local.toISOString().slice(0, 19).replace('T', ' ');
+}
+
 /** Data este una calendaristică validă (fără 31.02 etc.). */
 export function isValidDate(year: number, month: number, day: number): boolean {
   const d = new Date(Date.UTC(year, month - 1, day));

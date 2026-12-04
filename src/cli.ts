@@ -1,7 +1,8 @@
 /**
  *   npm run sync                         citește toate competițiile active și scrie în bază
  *   npm run sync -- --competition <id>   doar una
- *   npm run sync:dry                     citește și afișează, fără să scrie nimic
+ *   npm run sync:dry                     face tot sync-ul și apoi îl anulează: arată ce s-ar
+ *                                        schimba în aplicație. Fără DATABASE_URL doar citește sursa.
  *   npm run sync:dry -- --out snap.json  salvează tot ce a citit, pentru inspecție
  *   npm run db:migrate                   aplică db/migrations/*.sql
  */
@@ -80,16 +81,23 @@ async function runSync() {
   try {
     for (const competition of competitions) {
       try {
-        if (dryRun || !sql) {
+        if (!sql) {
           const snapshot = await collect(competition, http);
           dump[competition.id] = snapshot;
           summarize(competition, snapshot);
           printWarnings(snapshot.warnings);
         } else {
-          const result = await syncCompetition(sql, competition, http);
+          const result = await syncCompetition(sql, competition, http, { dryRun });
           dump[competition.id] = result.snapshot;
           summarize(competition, result.snapshot);
-          console.log(`  scris: ${result.matchesChanged} meciuri noi/schimbate, ${result.standingsRows} rânduri de clasament`);
+          console.log(`  liga din aplicație: id ${result.leagueId}`);
+          for (const line of result.log) console.log(`   · ${line}`);
+          console.log(
+            `  ${dryRun ? 'DRY-RUN, nimic scris. S-ar fi' : 'Scris:'} ` +
+              `${result.matchesCreated} meciuri create, ${result.matchesUpdated} actualizate ` +
+              `(${result.matchesLinked} existau deja în aplicație și au fost legate de sursă), ` +
+              `${result.standingsRows} rânduri de clasament oficial`,
+          );
           printWarnings(result.warnings);
         }
       } catch (error) {
