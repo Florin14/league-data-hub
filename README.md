@@ -156,7 +156,7 @@ Documentație: [Connect from any app](https://neon.com/docs/connect/connect-from
    - **Add secret**
 3. **Dry-run, înainte de orice scriere:** **Actions → sync → Run workflow**
    ([link direct](https://github.com/Florin14/league-data-hub/actions/workflows/sync.yml)),
-   branch `main`, bifează **dry_run**, **Run workflow**.
+   branch `master`, bifează **dry_run**, **Run workflow**.
    - `db:migrate` creează schemele `hub` și `api` și rolul `hub_reader`.
      Tabelele aplicației nu se schimbă.
    - `sync` face tot sync-ul și îl **anulează** la final. În log vezi:
