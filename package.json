@@ -1,0 +1,27 @@
+{
+  "name": "league-data-hub",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Adună meciuri și clasamente din mai multe surse într-o bază Postgres (Neon) și le servește printr-un API public, doar citire.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "sync": "tsx src/cli.ts sync",
+    "sync:dry": "tsx src/cli.ts sync --dry-run",
+    "db:migrate": "tsx src/cli.ts migrate",
+    "api:dev": "tsx src/api/dev-server.ts",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cheerio": "^1.0.0",
+    "postgres": "^3.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3"
+  }
+}

@@ -1,0 +1,65 @@
+name: sync
+
+on:
+  schedule:
+    # Orele sunt în UTC. Iarna: 23:30 și 07:00 ora României; vara cu o oră mai târziu.
+    # Seara prinde scorurile de după meciuri, dimineața ce s-a introdus noaptea.
+    - cron: '30 21 * * *'
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+    inputs:
+      competition:
+        description: 'Doar o competiție (id din hub.competitions); gol = toate'
+        required: false
+      dry_run:
+        description: 'Doar citește, nu scrie în bază'
+        type: boolean
+        default: false
+
+# Două rulări simultane ar scrie aceleași rânduri; a doua o așteaptă pe prima.
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  sync:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:migrate
+        if: ${{ !inputs.dry_run }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: sync
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          COMPETITION: ${{ inputs.competition }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          [ -n "$COMPETITION" ] && args+=(--competition "$COMPETITION")
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          npx tsx src/cli.ts sync "${args[@]}"
