@@ -37,6 +37,7 @@ export type SyncResult = WriteResult & {
 
 /** Citește sursa și verifică datele, fără să atingă baza. */
 export async function collect(competition: Competition, http: Http): Promise<SourceSnapshot> {
+  if (!competition.source) throw new Error(`competiția ${competition.id} nu are sursă de citit`);
   const snapshot = await adapterFor(competition.source).fetch(competition, http);
   const warnings = [...snapshot.warnings];
   if (snapshot.standings) {
@@ -131,7 +132,7 @@ async function resolveTeams(
       let teamId: string | null = null;
       let linkedBy = 'name';
 
-      if (hint?.is_default) {
+      if (hint?.is_default || team.isOurs) {
         const defaults = appTeams.filter((t) => t.is_default);
         if (defaults.length === 1) {
           teamId = defaults[0]!.id;
@@ -208,6 +209,43 @@ async function resolveTeams(
   return map;
 }
 
+// ---------- Afișarea echipelor ----------
+
+/**
+ * Abrevierea și sigla implicită (hub.team_seed, după nume) pentru echipele
+ * ligii care nu au încă una în hub.team_meta. Ce e deja completat nu se
+ * suprascrie.
+ */
+async function applyTeamDisplay(tx: TransactionSql, leagueId: string, log: string[]) {
+  const seeds = new Map(
+    (await tx<{ name: string; short: string; crest_url: string | null }[]>`
+      select name, short, crest_url from hub.team_seed
+    `).map((s) => [teamKey(s.name), s]),
+  );
+  const teams = await tx<{ id: string; name: string; short: string | null; crest_url: string | null }[]>`
+    select t.id, t.name, tm.short, tm.crest_url
+    from public.league_teams lt
+    join public.teams t on t.id = lt.team_id
+    left join hub.team_meta tm on tm.team_id = t.id
+    where lt.league_id = ${leagueId}
+  `;
+  for (const team of teams) {
+    const seed = seeds.get(teamKey(team.name));
+    if (team.short === null) {
+      await tx`
+        insert into hub.team_meta (team_id, short, crest_url)
+        values (${team.id}, ${seed?.short ?? shortName(team.name)}, ${seed?.crest_url ?? null})
+        on conflict (team_id) do nothing
+      `;
+    } else if (team.crest_url === null && seed?.crest_url) {
+      await tx`update hub.team_meta set crest_url = ${seed.crest_url} where team_id = ${team.id}`;
+    } else {
+      continue;
+    }
+    if (seed) log.push(`afișare: „${team.name}” → ${seed.short}${seed.crest_url ? `, ${seed.crest_url}` : ''}`);
+  }
+}
+
 // ---------- Clasamentul aplicației ----------
 
 /**
@@ -281,9 +319,11 @@ export async function write(
   sql: Sql,
   competition: Competition,
   snapshot: SourceSnapshot,
-  options: { dryRun?: boolean } = {},
+  options: { dryRun?: boolean; source?: string } = {},
 ): Promise<WriteResult> {
-  const source = competition.source;
+  // `source` diferit de al competiției: importul unic dintr-un fișier.
+  const source = options.source ?? competition.source;
+  if (!source) throw new Error(`competiția ${competition.id} nu are sursă`);
   const log: string[] = [];
   const warnings: string[] = [];
   let result: WriteResult | null = null;
@@ -430,6 +470,7 @@ export async function write(
       }
 
       await recalculateRanking(tx, leagueId);
+      await applyTeamDisplay(tx, leagueId, log);
 
       // Clasamentul oficial al sursei.
       let standingsRows = 0;
@@ -514,4 +555,95 @@ export async function syncCompetition(
     `;
     throw error;
   }
+}
+
+// ---------- Competițiile fără sursă ----------
+
+/**
+ * O competiție ale cărei meciuri se introduc în aplicație: hub-ul doar
+ * găsește (sau creează) liga și completează afișarea echipelor ei.
+ */
+export async function prepareManual(
+  sql: Sql,
+  competition: Competition,
+  options: { dryRun?: boolean } = {},
+): Promise<{ leagueId: string; log: string[] }> {
+  const log: string[] = [];
+  let leagueId = '';
+  try {
+    await sql.begin(async (tx) => {
+      leagueId = await resolveLeague(tx, competition, log);
+      await applyTeamDisplay(tx, leagueId, log);
+      await tx`update hub.competitions set last_synced_at = now() where id = ${competition.id}`;
+      if (options.dryRun) throw new DryRunRollback();
+    });
+  } catch (error) {
+    if (!(error instanceof DryRunRollback)) throw error;
+  }
+  return { leagueId, log };
+}
+
+// ---------- Lotul ----------
+
+/** Cuvintele unui nume de persoană, fără diacritice: „Zimbru Grigore Florin” → {ZIMBRU, GRIGORE, FLORIN}. */
+const nameWords = (name: string) => new Set(teamKey(name).split(' ').filter(Boolean));
+
+/**
+ * Leagă profilurile din hub.player_profiles de jucătorii echipei noastre din
+ * aplicație, după nume: toate cuvintele numelui mai scurt trebuie să apară în
+ * cel mai lung („Florin Zimbru” ↔ „Zimbru Grigore Florin”). O potrivire
+ * ambiguă nu se leagă; se corectează de mână (player_id).
+ */
+export async function linkPlayerProfiles(
+  sql: Sql,
+  options: { dryRun?: boolean } = {},
+): Promise<{ log: string[]; warnings: string[] }> {
+  const log: string[] = [];
+  const warnings: string[] = [];
+  try {
+    await sql.begin(async (tx) => {
+      const players = await tx<{ id: string; name: string; linked: boolean }[]>`
+        select p.id, u.name,
+               exists (select 1 from hub.player_profiles pp where pp.player_id = p.id) as linked
+        from public.players p
+        join public.users u on u.id = p.id
+        join public.teams t on t.id = p."teamId"
+        where coalesce(t."isDefault", false) and not u."isDeleted"
+      `;
+      const profiles = await tx<{ id: string; name: string }[]>`
+        select id, name from hub.player_profiles where player_id is null order by name
+      `;
+      const free = players.filter((p) => !p.linked);
+
+      for (const profile of profiles) {
+        const words = nameWords(profile.name);
+        const found = free.filter((p) => {
+          const other = nameWords(p.name);
+          const [small, big] = words.size <= other.size ? [words, other] : [other, words];
+          return small.size > 0 && [...small].every((w) => big.has(w));
+        });
+        if (found.length === 1) {
+          const player = found[0]!;
+          await tx`update hub.player_profiles set player_id = ${player.id} where id = ${profile.id}`;
+          free.splice(free.indexOf(player), 1);
+          log.push(`profil legat: „${profile.name}” → „${player.name}” (jucător ${player.id})`);
+        } else if (found.length > 1) {
+          warnings.push(
+            `profilul „${profile.name}” se potrivește cu mai mulți jucători: ` +
+              found.map((p) => `„${p.name}” (${p.id})`).join(', ') +
+              `; update hub.player_profiles set player_id = <id> where name = '${profile.name.replace(/'/g, "''")}';`,
+          );
+        } else {
+          warnings.push(`profilul „${profile.name}” nu are jucător în aplicație; nu apare pe site până îl adaugi în lot`);
+        }
+      }
+      for (const player of free) {
+        warnings.push(`jucătorul „${player.name}” (${player.id}) nu are profil: apare pe site fără vârstă, înălțime și poză`);
+      }
+      if (options.dryRun) throw new DryRunRollback();
+    });
+  } catch (error) {
+    if (!(error instanceof DryRunRollback)) throw error;
+  }
+  return { log, warnings };
 }

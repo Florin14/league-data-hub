@@ -13,7 +13,8 @@
     "db:migrate": "tsx src/cli.ts migrate",
     "api:dev": "tsx src/api/dev-server.ts",
     "test": "tsx --test test/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "import": "tsx src/cli.ts import"
   },
   "dependencies": {
     "cheerio": "^1.0.0",

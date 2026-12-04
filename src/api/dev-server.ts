@@ -26,7 +26,7 @@ createServer(async (req, res) => {
   }
   const response = await handle(() => sql, name as RouteName, new Request(url, { method: req.method }));
   res.writeHead(response.status, Object.fromEntries(response.headers));
-  res.end(req.method === 'HEAD' ? undefined : await response.text());
+  res.end(req.method === 'HEAD' ? undefined : Buffer.from(await response.arrayBuffer()));
 }).listen(port, () => {
   console.log(`API local: http://localhost:${port}/api/v1/feed`);
 });

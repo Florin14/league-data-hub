@@ -55,6 +55,55 @@ function boolParam(url: URL, name: string): boolean | null {
   return value === 'true';
 }
 
+const badRequest = (message: string): never => {
+  throw new BadRequest(message);
+};
+
+// ---------- Imagini ----------
+
+/** Siglele și avatarele se schimbă rar; CDN-ul le ține o zi. */
+const CACHE_IMAGE = 'public, max-age=86400, s-maxage=86400, stale-while-revalidate=604800';
+
+/** Tipul imaginii după primii octeți. */
+export function sniffImage(bytes: Uint8Array): string | null {
+  const starts = (...sig: number[]) => sig.every((b, i) => bytes[i] === b);
+  if (starts(0xff, 0xd8, 0xff)) return 'image/jpeg';
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return 'image/png';
+  if (starts(0x47, 0x49, 0x46, 0x38)) return 'image/gif';
+  if (starts(0x52, 0x49, 0x46, 0x46) && bytes[8] === 0x57 && bytes[9] === 0x45) return 'image/webp';
+  const head = new TextDecoder().decode(bytes.subarray(0, 256)).trimStart();
+  if (head.startsWith('<svg') || (head.startsWith('<?xml') && head.includes('<svg'))) return 'image/svg+xml';
+  return null;
+}
+
+/**
+ * Aplicația salvează imaginile ca text base64 (uneori cu prefixul
+ * `data:image/...;base64,`) într-o coloană bytea. Acceptăm și octeți bruți.
+ */
+export function decodeStoredImage(stored: Uint8Array): { bytes: Uint8Array; type: string } | null {
+  if (sniffImage(stored)) return { bytes: stored, type: sniffImage(stored)! };
+  const text = new TextDecoder().decode(stored).trim().replace(/^data:[^,]*,/, '');
+  if (!/^[A-Za-z0-9+/=\s_-]+$/.test(text)) return null;
+  const bytes = new Uint8Array(Buffer.from(text, 'base64'));
+  const type = sniffImage(bytes);
+  return type ? { bytes, type } : null;
+}
+
+function image(stored: Uint8Array | undefined): Response {
+  const decoded = stored?.length ? decodeStoredImage(stored) : null;
+  if (!decoded) return json({ error: 'imagine inexistentă' }, 404, 'public, max-age=300, s-maxage=3600');
+  return new Response(new Blob([new Uint8Array(decoded.bytes)]), {
+    headers: {
+      'Content-Type': decoded.type,
+      'Cache-Control': CACHE_IMAGE,
+      // Un SVG din bază nu are voie să ruleze scripturi.
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      'X-Content-Type-Options': 'nosniff',
+      ...CORS,
+    },
+  });
+}
+
 const latest = (...lists: { updated_at: Date | null }[][]) =>
   lists
     .flat()
@@ -69,13 +118,35 @@ type Route = (sql: Sql, url: URL) => Promise<unknown>;
 export const routes = {
   /** Tot ce afișează site-ul Base Camp, într-o singură cerere. */
   feed: async (sql) => {
-    const [matches, standings] = await Promise.all([
+    const [matches, standings, players, [club]] = await Promise.all([
       sql<{ updated_at: Date | null }[]>`
         select * from api.feed_matches order by kickoff asc nulls last, id`,
       sql<{ updated_at: Date | null }[]>`
         select * from api.feed_standings order by competition, phase, position`,
+      sql`select * from api.players order by position, number nulls last, name`,
+      sql`select * from api.club order by id limit 1`,
     ]);
-    return { matches, standings, updatedAt: latest(matches, standings) };
+    return { club: club ?? null, matches, standings, players, updatedAt: latest(matches, standings) };
+  },
+
+  /** Lotul echipei noastre, cu statisticile din aplicație. */
+  players: async (sql) => sql`select * from api.players order by position, number nulls last, name`,
+
+  /** Echipa noastră (marcată isDefault în aplicație). */
+  club: async (sql) => (await sql`select * from api.club order by id limit 1`)[0] ?? null,
+
+  /** ?team_id= → sigla din aplicație, ca imagine. */
+  logo: async (sql, url) => {
+    const id = intParam(url, 'team_id') ?? badRequest('lipsește team_id');
+    const [row] = await sql<{ logo: Buffer }[]>`select logo from api.team_logos where id = ${id}`;
+    return image(row?.logo);
+  },
+
+  /** ?player_id= → avatarul din aplicație, ca imagine. */
+  avatar: async (sql, url) => {
+    const id = intParam(url, 'player_id') ?? badRequest('lipsește player_id');
+    const [row] = await sql<{ avatar: Buffer }[]>`select avatar from api.player_avatars where id = ${id}`;
+    return image(row?.avatar);
   },
 
   /** ?competition_id=&team_id=&from=&to=&played=true|false&limit= */
@@ -130,7 +201,7 @@ export async function handle(sql: () => Sql, name: RouteName, request: Request):
   }
   try {
     const body = await routes[name](sql(), new URL(request.url));
-    return json(body);
+    return body instanceof Response ? body : json(body);
   } catch (error) {
     if (error instanceof BadRequest) return json({ error: error.message }, 400, 'no-store');
     console.error(`api/${name}:`, error);

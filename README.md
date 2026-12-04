@@ -97,6 +97,10 @@ trezită rar.
 | `/api/v1/matches` | Meciurile competițiilor active. Filtre: `competition_id`, `team_id` (id-ul din aplicație), `from`, `to` (ISO), `played=true\|false`, `limit` (max 1000) |
 | `/api/v1/standings` | Clasamentele oficiale ale competițiilor active, sau `?competition_id=` |
 | `/api/v1/teams` | Echipele din ligile urmărite: `id`, `name`, `short`, `crest_url` |
+| `/api/v1/players` | Lotul echipei noastre (isDefault): număr, post, profil (hub.player_profiles), prezențe, goluri, pase decisive, cartonașe din aplicație |
+| `/api/v1/club` | Echipa noastră: id, nume, siglă |
+| `/api/v1/logo?team_id=` | Sigla din aplicație (teams.logo), ca imagine |
+| `/api/v1/avatar?player_id=` | Avatarul din aplicație, ca imagine |
 | `/api/v1/competitions` | Competițiile, liga din aplicație și starea ultimului sync (`last_status: "ok"`) |
 
 ```
@@ -228,6 +232,14 @@ Site-ul afișează numele echipelor din aplicație și caută siglele după nume
 `src/data/teams.ts`. Unde numele diferă (ex. „Stranierii CJ”), pune sigla în
 `hub.team_meta.crest_url` sau aliniază numele.
 
+## Date pentru site-uri
+
+Site-urile nu mai au meciuri, clasamente sau lot în cod. `/api/v1/feed` le dă pe toate:
+
+- **Lotul** = jucătorii echipei marcate `isDefault` în aplicație, cu statisticile ei. Ce aplicația nu are (vârstă, înălțime, picior, căpitan, poză pentru site, numele afișat) stă în `hub.player_profiles`, legat automat după nume la fiecare sync. Un jucător nou se adaugă în aplicație; profilul e opțional.
+- **Siglele**: `hub.team_meta.crest_url` (completat din `hub.team_seed`), altfel sigla din aplicație, altfel cea implicită.
+- **AJM** (`ajm-2026-2027`) nu are sursă externă: meciurile se introduc în aplicație, în liga „AJM CLUJ 2026-2027” (o găsește sau o creează sync-ul). Etapele 1–2, care erau în codul site-ului, se importă o singură dată: **Actions → import → Run workflow** (întâi cu dry_run, apoi fără). Clasamentul AJM e cel calculat de aplicație.
+
 ## Corecturi (Neon → SQL Editor)
 
 ```sql
@@ -244,6 +256,9 @@ where source = 'ats' and external_id = '<id ATS>';
 
 -- Abrevierea sau sigla afișată pe site:
 update hub.team_meta set short = 'STR', crest_url = 'https://...' where team_id = <id>;
+
+-- Profilul unui jucător (pentru site):
+update hub.player_profiles set player_id = <id>, captain = true where name = 'Bogdan Tiut';
 
 -- Ultimele rulări și atenționările lor:
 select started_at, status, matches_changed, warnings, error

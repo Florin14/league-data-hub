@@ -1,0 +1,51 @@
+name: import
+
+# Import unic al unor meciuri introduse de mână (data/import/*.json) într-o
+# competiție din hub. Rulează doar manual: Actions → import → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      competition:
+        description: 'Competiția din hub.competitions (ex. ajm-2026-2027)'
+        required: true
+        default: 'ajm-2026-2027'
+      file:
+        description: 'Fișierul din repo (ex. data/import/ajm-2026-2027.json)'
+        required: true
+        default: 'data/import/ajm-2026-2027.json'
+      dry_run:
+        description: 'Face importul și îl anulează la final: arată în log ce s-ar schimba'
+        type: boolean
+        default: true
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      - name: import
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          COMPETITION: ${{ inputs.competition }}
+          FILE: ${{ inputs.file }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=(--competition "$COMPETITION" --file "$FILE")
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          npx tsx src/cli.ts import "${args[@]}"

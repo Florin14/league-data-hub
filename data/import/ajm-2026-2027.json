@@ -1,0 +1,24 @@
+{
+  "note": "AJM Cluj 2026-2027, etapele 1 și 2, mutate din codul basecamp-team-website (src/data/matches.ts). În afișul etapei 1 apare doar ora meciului Base Camp – Regional (21.10, 20:30); celelalte trei meciuri din etapa 1 au primit aceeași dată și oră. Corectează-le în aplicație dacă le afli. După import, meciurile AJM se introduc și se editează în aplicație.",
+  "teams": [
+    { "id": "basecamp", "name": "FC Base Camp", "ours": true },
+    { "id": "regional", "name": "ACS Regional Florești" },
+    { "id": "studentii", "name": "ACS Studenții Cluj Napoca" },
+    { "id": "luceafarul", "name": "CS Luceafărul Cluj" },
+    { "id": "lion-cubs", "name": "ACS Lion Cubs" },
+    { "id": "u-cbt", "name": "CS U CBT" },
+    { "id": "etc", "name": "CS ETC" },
+    { "id": "hnh", "name": "AS HNH Cluj-Napoca" },
+    { "id": "clujana", "name": "CFF Clujana" }
+  ],
+  "matches": [
+    { "id": "ajm-01-lion-hnh", "round": 1, "kickoff": "2026-10-21T20:30:00+03:00", "venue": "Baza Sportivă Colina", "home": "lion-cubs", "away": "hnh", "score": [1, 0] },
+    { "id": "ajm-01-basecamp-regional", "round": 1, "kickoff": "2026-10-21T20:30:00+03:00", "venue": "Baza Sportivă Colina", "home": "basecamp", "away": "regional", "score": [1, 5] },
+    { "id": "ajm-01-etc-luceafarul", "round": 1, "kickoff": "2026-10-21T20:30:00+03:00", "venue": "Baza Sportivă Colina", "home": "etc", "away": "luceafarul", "score": [1, 2] },
+    { "id": "ajm-01-clujana-studentii", "round": 1, "kickoff": "2026-10-21T20:30:00+03:00", "venue": "Baza Sportivă Colina", "home": "clujana", "away": "studentii", "score": [2, 4] },
+    { "id": "ajm-02-luceafarul-clujana", "round": 2, "kickoff": "2026-10-28T20:30:00+02:00", "venue": "Baza Sportivă Colina · Terenul 1", "home": "luceafarul", "away": "clujana" },
+    { "id": "ajm-02-regional-etc", "round": 2, "kickoff": "2026-10-28T20:30:00+02:00", "venue": "Baza Sportivă Colina · Terenul 2", "home": "regional", "away": "etc" },
+    { "id": "ajm-02-hnh-basecamp", "round": 2, "kickoff": "2026-10-28T21:30:00+02:00", "venue": "Baza Sportivă Colina · Terenul 1", "home": "hnh", "away": "basecamp" },
+    { "id": "ajm-02-ucbt-lion", "round": 2, "kickoff": "2026-10-28T21:30:00+02:00", "venue": "Baza Sportivă Colina · Terenul 2", "home": "u-cbt", "away": "lion-cubs" }
+  ]
+}

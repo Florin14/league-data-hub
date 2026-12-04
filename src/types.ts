@@ -6,6 +6,8 @@ export type Phase = 'regular' | 'playoff' | 'playout';
 export type SourceTeam = {
   externalId: string;
   name: string;
+  /** Echipa noastră: se leagă de echipa marcată `isDefault` în aplicație. */
+  isOurs?: boolean;
 };
 
 export type SourceMatch = {
@@ -53,7 +55,8 @@ export type Competition = {
   id: string;
   name: string;
   season: string;
-  source: string;
+  /** Adaptorul; null = meciurile se introduc în aplicație, hub-ul doar le publică. */
+  source: string | null;
   sourceConfig: unknown;
   /** Liga din aplicație (public.leagues); null până la primul sync. */
   leagueId: string | null;

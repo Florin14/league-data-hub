@@ -6,12 +6,13 @@
  *   npm run sync:dry -- --out snap.json  salvează tot ce a citit, pentru inspecție
  *   npm run db:migrate                   aplică db/migrations/*.sql
  */
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { activeCompetitions, connect, type Sql } from './db.js';
 import { DEV_COMPETITIONS } from './defaults.js';
+import { parseImport } from './import.js';
 import { createHttp } from './lib/http.js';
 import { migrate } from './migrate.js';
-import { collect, syncCompetition } from './sync.js';
+import { collect, linkPlayerProfiles, prepareManual, syncCompetition, write } from './sync.js';
 import type { Competition, SourceSnapshot } from './types.js';
 
 try {
@@ -81,7 +82,14 @@ async function runSync() {
   try {
     for (const competition of competitions) {
       try {
-        if (!sql) {
+        if (!competition.source) {
+          if (!sql) continue;
+          // Meciurile se introduc în aplicație; hub-ul doar pregătește liga.
+          const result = await prepareManual(sql, competition, { dryRun });
+          console.log(`\n■ ${competition.id} — ${competition.name} ${competition.season} (fără sursă, din aplicație)`);
+          console.log(`  liga din aplicație: id ${result.leagueId}`);
+          for (const line of result.log) console.log(`   · ${line}`);
+        } else if (!sql) {
           const snapshot = await collect(competition, http);
           dump[competition.id] = snapshot;
           summarize(competition, snapshot);
@@ -103,6 +111,18 @@ async function runSync() {
       } catch (error) {
         failures++;
         console.error(`\n✗ ${competition.id}: ${error instanceof Error ? error.message : error}`);
+      }
+    }
+
+    if (sql && !only) {
+      try {
+        const players = await linkPlayerProfiles(sql, { dryRun });
+        console.log('\n■ lotul echipei noastre');
+        for (const line of players.log) console.log(`   · ${line}`);
+        printWarnings(players.warnings);
+      } catch (error) {
+        failures++;
+        console.error(`\n✗ lot: ${error instanceof Error ? error.message : error}`);
       }
     }
   } finally {
@@ -129,11 +149,45 @@ async function runMigrate() {
   }
 }
 
+/**
+ * Import unic dintr-un fișier JSON (meciuri introduse înainte de mână, ex. în
+ * codul unui site) într-o competiție din hub. După import, meciurile trăiesc
+ * în aplicație și se editează acolo; reimportul aceluiași fișier nu creează
+ * duplicate, dar suprascrie ce ai schimbat în aplicație la meciurile din el.
+ */
+async function runImport() {
+  const dryRun = flag('dry-run');
+  const competitionId = option('competition');
+  const file = option('file');
+  if (!competitionId || !file) throw new Error('folosire: import --competition <id> --file <fișier.json> [--dry-run]');
+
+  const snapshot = parseImport(JSON.parse(await readFile(file, 'utf8')));
+  const sql = connect(process.env.DATABASE_URL);
+  try {
+    const [competition] = await activeCompetitions(sql, competitionId);
+    if (!competition) throw new Error(`competiția ${competitionId} nu există sau nu e activă`);
+    const result = await write(sql, competition, snapshot, { dryRun, source: 'import' });
+    summarize(competition, snapshot);
+    console.log(`  liga din aplicație: id ${result.leagueId}`);
+    for (const line of result.log) console.log(`   · ${line}`);
+    console.log(
+      `  ${dryRun ? 'DRY-RUN, nimic scris. S-ar fi' : 'Importat:'} ${result.matchesCreated} meciuri create, ` +
+        `${result.matchesUpdated} actualizate (${result.matchesLinked} existau deja în aplicație)`,
+    );
+    printWarnings(result.warnings);
+  } finally {
+    await sql.end();
+  }
+}
+
 try {
   if (command === 'sync') await runSync();
   else if (command === 'migrate') await runMigrate();
+  else if (command === 'import') await runImport();
   else {
-    console.error('folosire: tsx src/cli.ts <sync|migrate> [--dry-run] [--competition <id>] [--out <fișier>]');
+    console.error(
+      'folosire: tsx src/cli.ts <sync|migrate|import> [--dry-run] [--competition <id>] [--out <fișier>] [--file <fișier.json>]',
+    );
     process.exitCode = 2;
   }
 } catch (error) {
